@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实时条码扫描器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f5f5f5;
+            color: #333;
+        }
+        
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+            color: #2c3e50;
+        }
+        
+        .scan-section {
+            background-color: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            margin-bottom: 30px;
+        }
+        
+        #video {
+            width: 100%;
+            max-width: 600px;
+            display: block;
+            margin: 0 auto 20px;
+            border: 2px solid #3498db;
+            border-radius: 5px;
+        }
+        
+        #canvas {
+            display: none;
+        }
+        
+        .controls {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        
+        button {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 0 5px;
+        }
+        
+        button:hover {
+            background-color: #2980b9;
+        }
+        
+        button:disabled {
+            background-color: #bdc3c7;
+            cursor: not-allowed;
+        }
+        
+        .result-section {
+            background-color: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+        
+        h2 {
+            margin-bottom: 15px;
+            color: #2c3e50;
+        }
+        
+        #result {
+            padding: 15px;
+            background-color: #ecf0f1;
+            border-radius: 5px;
+            min-height: 100px;
+            font-family: monospace;
+            white-space: pre-wrap;
+        }
+        
+        .scanning-indicator {
+            text-align: center;
+            margin: 10px 0;
+            color: #e74c3c;
+            font-weight: bold;
+        }
+        
+        .camera-info {
+            text-align: center;
+            margin: 10px 0;
+            color: #2c3e50;
+            font-size: 14px;
+            background-color: #ecf0f1;
+            padding: 5px;
+            border-radius: 5px;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        
+        .scan-line {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            height: 2px;
+            background-color: #e74c3c;
+            margin: 0 auto;
+            animation: scan 2s linear infinite;
+        }
+        
+        @keyframes scan {
+            0% {
+                transform: translateY(-100px);
+                opacity: 0;
+            }
+            50% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(400px);
+                opacity: 0;
+            }
+        }
+        
+        .info-section {
+            margin-top: 30px;
+            background-color: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+        
+        .info-section h2 {
+            margin-bottom: 15px;
+        }
+        
+        .info-section p {
+            margin-bottom: 10px;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>实时条码扫描器</h1>
+        
+        <div class="scan-section">
+            <div class="controls">
+                <button id="startScan">开始扫描</button>
+                <button id="stopScan" disabled>停止扫描</button>
+                <button id="switchCamera" disabled>切换摄像头</button>
+            </div>
+            
+            <div class="scanning-indicator" id="scanningIndicator">
+                准备就绪
+            </div>
+            
+            <div class="camera-info" id="cameraInfo">
+                相机: 未选择
+            </div>
+            
+            <video id="video" autoplay></video>
+            <canvas id="canvas"></canvas>
+        </div>
+        
+        <div class="result-section">
+            <h2>扫描结果</h2>
+            <div id="result">请开始扫描条码...</div>
+        </div>
+        
+        <div class="info-section">
+            <h2>方案说明</h2>
+            <p><strong>使用的库：</strong>ZXing (Zebra Crossing)</p>
+            <p><strong>优势：</strong></p>
+            <ul>
+                <li>功能全面，支持多种一维码和二维码格式</li>
+                <li>成熟稳定，被广泛应用于各种平台</li>
+                <li>识别率高，即使在低光照条件下也能较好工作</li>
+                <li>支持摄像头切换功能</li>
+            </ul>
+            <p><strong>注意事项：</strong></p>
+            <ul>
+                <li>首次使用需要授予摄像头访问权限</li>
+                <li>建议在光线充足的环境下使用以获得最佳效果</li>
+                <li>扫描时请保持设备稳定，避免晃动</li>
+                <li>对于小尺寸条码，请适当调整距离以确保清晰对焦</li>
+            </ul>
+        </div>
+    </div>
+    
+    <script src="https://unpkg.com/@zxing/library@latest/umd/index.min.js"></script>
+    <script>
+        // 初始化变量
+        let codeReader;
+        let stream;
+        let scanning = false;
+        let cameras = []; // 可用摄像头列表
+        let currentCameraIndex = 0; // 当前选中的摄像头索引
+        
+        // 获取DOM元素
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const startScanBtn = document.getElementById('startScan');
+        const stopScanBtn = document.getElementById('stopScan');
+        const switchCameraBtn = document.getElementById('switchCamera');
+        const resultDiv = document.getElementById('result');
+        const scanningIndicator = document.getElementById('scanningIndicator');
+        const cameraInfo = document.getElementById('cameraInfo');
+        
+        // 初始化扫码器
+        function initCodeReader() {
+            codeReader = new ZXing.BrowserMultiFormatReader();
+        }
+        
+        // 开始扫描
+        async function startScan() {
+            try {
+                // 重置结果
+                resultDiv.textContent = '正在扫描...';
+                scanningIndicator.textContent = '正在扫描中...';
+                scanningIndicator.style.color = '#e74c3c';
+                
+                // 更新按钮状态
+                startScanBtn.disabled = true;
+                stopScanBtn.disabled = false;
+                switchCameraBtn.disabled = cameras.length <= 1;
+                
+                // 启动扫码
+                scanning = true;
+                
+                // 确保有可用摄像头
+                if (cameras.length === 0) {
+                    await getCameras();
+                }
+                
+                // 获取摄像头权限并开始扫码
+                const selectedCamera = cameras[currentCameraIndex];
+                const constraints = {
+                    video: {
+                        deviceId: selectedCamera.deviceId
+                    }
+                };
+                
+                stream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = stream;
+                
+                // 获取并显示相机名称
+                if (stream.getVideoTracks().length > 0) {
+                    const videoTrack = stream.getVideoTracks()[0];
+                    const cameraName = selectedCamera.label || videoTrack.label || '未知相机';
+                    cameraInfo.textContent = `相机: ${cameraName}`;
+                }
+                
+                // 等待视频流准备就绪后再开始解码
+                let decodeStarted = false;
+                
+                video.onloadedmetadata = () => {
+                    if (!decodeStarted && scanning) {
+                        console.log('视频流准备就绪，开始解码');
+                        decodeStarted = true;
+                        decodeFromVideo(selectedCamera.deviceId);
+                    }
+                };
+                
+                // 确保即使onloadedmetadata没有触发，也能开始解码
+                setTimeout(() => {
+                    if (!decodeStarted && scanning) {
+                        console.log('超时启动解码');
+                        decodeStarted = true;
+                        decodeFromVideo(selectedCamera.deviceId);
+                    }
+                }, 1000);
+            } catch (error) {
+                console.error('启动扫描失败:', error);
+                resultDiv.textContent = '启动扫描失败: ' + error.message;
+                scanningIndicator.textContent = '启动失败';
+                scanningIndicator.style.color = '#e74c3c';
+                resetButtons();
+            }
+        }
+        
+        // 从视频流解码
+        function decodeFromVideo(deviceId) {
+            if (!scanning) return;
+            
+            console.log('开始视频解码，设备ID:', deviceId);
+            
+            try {
+                // 使用ZXing的持续解码功能
+                codeReader.decodeFromVideoDevice(deviceId, 'video', (result, err) => {
+                    console.log('解码回调:', { result, err });
+                    
+                    if (result) {
+                        console.log('扫描结果:', result);
+                        resultDiv.textContent = `类型: ${result.barcodeFormat}\n内容: ${result.text}`;
+                        scanningIndicator.textContent = '扫描成功！';
+                        scanningIndicator.style.color = '#27ae60';
+                    }
+                    
+                    if (err) {
+                        // 正常的解码失败不需要报错
+                        if (err.message && err.message.includes('NotFoundException')) {
+                            // 这是正常的，继续扫描
+                            console.log('未找到条码，继续扫描');
+                        } else {
+                            console.error('解码错误:', err);
+                            scanningIndicator.textContent = '解码错误';
+                            scanningIndicator.style.color = '#e74c3c';
+                        }
+                    }
+                    
+                    // ZXing会自动继续解码，直到调用reset()
+                });
+            } catch (error) {
+                console.error('启动解码失败:', error);
+                scanningIndicator.textContent = '启动解码失败';
+                scanningIndicator.style.color = '#e74c3c';
+            }
+        }
+        
+        // 停止扫描
+        function stopScan() {
+            scanning = false;
+            
+            // 重置扫码器
+            if (codeReader) {
+                codeReader.reset();
+                console.log('扫码器已重置');
+            }
+            
+            // 停止视频流
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            
+            // 重置UI
+            scanningIndicator.textContent = '已停止扫描';
+            scanningIndicator.style.color = '#95a5a6';
+            resetButtons();
+        }
+        
+        // 切换摄像头
+        function switchCamera() {
+            // 循环切换到下一个摄像头
+            currentCameraIndex = (currentCameraIndex + 1) % cameras.length;
+            
+            // 重新启动扫描
+            if (scanning) {
+                stopScan();
+                // 给更多时间让摄像头完全关闭
+                setTimeout(() => {
+                    console.log('切换到摄像头:', currentCameraIndex);
+                    startScan();
+                }, 1000);
+            }
+        }
+        
+        // 重置按钮状态
+        function resetButtons() {
+            startScanBtn.disabled = false;
+            stopScanBtn.disabled = true;
+            switchCameraBtn.disabled = true;
+        }
+        
+        // 获取可用摄像头列表
+        async function getCameras() {
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                cameras = devices.filter(device => device.kind === 'videoinput');
+                console.log('可用摄像头:', cameras);
+                
+                if (cameras.length === 0) {
+                    throw new Error('未找到可用的摄像头设备');
+                }
+                
+                // 启用摄像头切换按钮（如果有多个摄像头）
+                switchCameraBtn.disabled = cameras.length <= 1;
+                
+                return cameras;
+            } catch (error) {
+                console.error('获取摄像头列表失败:', error);
+                throw error;
+            }
+        }
+        
+        // 初始化
+        async function init() {
+            initCodeReader();
+            
+            // 绑定事件监听器
+            startScanBtn.addEventListener('click', startScan);
+            stopScanBtn.addEventListener('click', stopScan);
+            switchCameraBtn.addEventListener('click', switchCamera);
+            
+            try {
+                // 获取可用摄像头列表
+                await getCameras();
+                // 页面加载完成后自动开始扫描
+                startScan();
+            } catch (error) {
+                console.error('初始化失败:', error);
+                resultDiv.textContent = '初始化失败: ' + error.message;
+                scanningIndicator.textContent = '初始化失败';
+                scanningIndicator.style.color = '#e74c3c';
+            }
+        }
+        
+        // 页面加载完成后初始化
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
